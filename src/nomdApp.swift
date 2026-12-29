@@ -208,9 +208,10 @@ final class MarkdownDocument: NSDocument {
 
 // MARK: - Window Controller hosting WKWebView
 
-final class DocumentWindowController: NSWindowController, NSWindowDelegate, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler {
+final class DocumentWindowController: NSWindowController, NSWindowDelegate, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler, NSMenuItemValidation {
     private let webView: NomdWebView
     private var isWebReady = false
+    private var currentViewMode: String = "both"
 
     private var markdownDocument: MarkdownDocument? {
         document as? MarkdownDocument
@@ -261,7 +262,7 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, WKNa
             backing: .buffered,
             defer: false
         )
-        window.minSize = NSSize(width: 560, height: 400)
+        window.minSize = NSSize(width: 440, height: 360)
         window.backgroundColor = NSColor(srgbRed: 0.980, green: 0.976, blue: 0.961, alpha: 1.0)
         window.isReleasedWhenClosed = false
         window.center()
@@ -295,7 +296,41 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, WKNa
         webView.configuration.userContentController.removeScriptMessageHandler(forName: "nomd")
     }
 
-    // MARK: - Zoom actions
+    // MARK: - View mode & zoom actions
+
+    @objc func setEditView(_ sender: Any?) {
+        setViewMode("edit")
+    }
+
+    @objc func setReadView(_ sender: Any?) {
+        setViewMode("read")
+    }
+
+    @objc func setBothView(_ sender: Any?) {
+        setViewMode("both")
+    }
+
+    private func setViewMode(_ mode: String) {
+        guard isWebReady else { return }
+        currentViewMode = mode
+        webView.evaluateJavaScript("window.__nomdBridge && window.__nomdBridge.setViewMode('\(mode)');")
+    }
+
+    func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+        switch menuItem.action {
+        case #selector(setEditView(_:)):
+            menuItem.state = (currentViewMode == "edit") ? .on : .off
+            return isWebReady
+        case #selector(setReadView(_:)):
+            menuItem.state = (currentViewMode == "read") ? .on : .off
+            return isWebReady
+        case #selector(setBothView(_:)):
+            menuItem.state = (currentViewMode == "both") ? .on : .off
+            return isWebReady
+        default:
+            return true
+        }
+    }
 
     @objc func zoomIn(_ sender: Any?) {
         webView.pageZoom = min(webView.pageZoom + 0.1, 2.5)
@@ -372,9 +407,17 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, WKNa
         switch type {
         case "ready":
             isWebReady = true
+            if let mode = body["viewMode"] as? String {
+                currentViewMode = mode
+            }
             let initialStatus = markdownDocument?.fileURL != nil ? "Saved" : ""
             reloadDocumentInWeb(status: initialStatus)
             webView.evaluateJavaScript("window.__nomdBridge && window.__nomdBridge.focusEditor();")
+
+        case "viewModeChanged":
+            if let mode = body["mode"] as? String {
+                currentViewMode = mode
+            }
 
         case "contentChanged":
             if let content = body["content"] as? String {
@@ -615,6 +658,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // 4. View Menu
         let viewItem = NSMenuItem()
         let viewMenu = NSMenu(title: "View")
+        viewMenu.addItem(withTitle: "Edit", action: #selector(DocumentWindowController.setEditView(_:)), keyEquivalent: "1")
+        viewMenu.addItem(withTitle: "Read", action: #selector(DocumentWindowController.setReadView(_:)), keyEquivalent: "2")
+        viewMenu.addItem(withTitle: "Edit+Read", action: #selector(DocumentWindowController.setBothView(_:)), keyEquivalent: "3")
+        viewMenu.addItem(.separator())
         viewMenu.addItem(withTitle: "Actual Size", action: #selector(DocumentWindowController.resetZoom(_:)), keyEquivalent: "0")
         viewMenu.addItem(withTitle: "Zoom In", action: #selector(DocumentWindowController.zoomIn(_:)), keyEquivalent: "=")
         viewMenu.addItem(withTitle: "Zoom Out", action: #selector(DocumentWindowController.zoomOut(_:)), keyEquivalent: "-")

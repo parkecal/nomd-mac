@@ -12,8 +12,10 @@
   };
 
   const editor = document.getElementById('editor');
+  const preview = document.getElementById('preview');
   const filenameInput = document.getElementById('filename');
   const origStatus = document.getElementById('status');
+  const viewToggleBtn = document.getElementById('viewToggleBtn');
   const openBtn = document.getElementById('openBtn');
   const newBtn = document.getElementById('newBtn');
   const exampleBtn = document.getElementById('exampleBtn');
@@ -25,7 +27,6 @@
   // overwrites our real native file-save status.
   const desktopStatus = document.createElement('span');
   desktopStatus.id = 'desktop-status';
-  desktopStatus.style.cssText = 'font-size:12px;color:var(--muted);text-align:right;white-space:nowrap;';
   if (origStatus && origStatus.parentNode) {
     origStatus.style.display = 'none';
     origStatus.parentNode.insertBefore(desktopStatus, origStatus.nextSibling);
@@ -36,9 +37,20 @@
     footerBtns.style.display = 'none';
   }
 
-  // Subtle styling tweaks for desktop read-only filename display.
+  // Subtle styling tweaks for desktop status & read-only filename display.
   const style = document.createElement('style');
   style.textContent = `
+    #desktop-status {
+      font-size: 12px;
+      color: var(--muted);
+      text-align: right;
+      white-space: nowrap;
+    }
+    @media (max-width: 880px) {
+      #desktop-status {
+        display: none;
+      }
+    }
     #filename[readonly] {
       background: transparent;
       border-color: transparent;
@@ -156,6 +168,25 @@
     });
   }
 
+  function getViewMode() {
+    if (document.body.classList.contains('view-edit')) return 'edit';
+    if (document.body.classList.contains('view-read')) return 'read';
+    return 'both';
+  }
+
+  let lastSentViewMode = null;
+  function notifyViewMode() {
+    const mode = getViewMode();
+    if (mode === lastSentViewMode) return;
+    lastSentViewMode = mode;
+    post({ type: 'viewModeChanged', mode });
+  }
+
+  new MutationObserver(notifyViewMode).observe(document.body, {
+    attributes: true,
+    attributeFilter: ['class']
+  });
+
   // Expose host -> web bridge API.
   window.__nomdBridge = {
     loadDocument(payload) {
@@ -167,6 +198,9 @@
           lastSentContent = editor.value;
           editor.dispatchEvent(new Event('input', { bubbles: true }));
           editor.scrollTop = 0;
+        }
+        if (preview) {
+          preview.scrollTop = 0;
         }
         this.setMetadata(payload);
       } finally {
@@ -202,10 +236,20 @@
       desktopStatus.textContent = text || '';
     },
 
+    setViewMode(targetMode) {
+      if (!viewToggleBtn) return;
+      if (targetMode !== 'edit' && targetMode !== 'read' && targetMode !== 'both') return;
+      for (let i = 0; i < 3 && getViewMode() !== targetMode; i++) {
+        viewToggleBtn.click();
+      }
+      notifyViewMode();
+    },
+
     focusEditor() {
       if (editor) editor.focus();
     }
   };
 
-  post({ type: 'ready' });
+  lastSentViewMode = getViewMode();
+  post({ type: 'ready', viewMode: lastSentViewMode });
 })();
